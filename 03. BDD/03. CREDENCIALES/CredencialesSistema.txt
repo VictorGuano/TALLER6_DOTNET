@@ -1,0 +1,61 @@
+========================================================================
+              CREDENCIALES DE PRUEBA - SIGH MONSTER SALUD (GR07)
+              Taller 6: Menú dinámico por perfil - .NET / SQL Server
+========================================================================
+
+Base de datos
+------------------------------------------------------------------------
+- Motor:     Microsoft SQL Server (SSMS)
+- Servidor:  localhost       Autenticación de SQL Server
+- Usuario:   ariel           Contraseña: 1234
+             (cadena en appsettings.json -> ConnectionStrings:ConexionSQLServer)
+- Base:      bd_monster_gr07 (intercalación Modern_Spanish_CI_AS)
+- Scripts:   01. DDL/DDL_MENÚDINÁMICO_DOTNET_GR07.sql -> 02. DML/DML_MENÚDINÁMICO_DOTNET_GR07.sql
+  (opcionales: al arrancar, EF Core crea la base con EnsureCreated y
+   DatosIniciales.cs carga los mismos datos sin duplicar nada)
+
+Aplicación
+------------------------------------------------------------------------
+- Abrir 01. APLICATIVO/SIGH_DOTNET_GR07/SIGH_DOTNET_GR07.sln (Visual Studio, .NET 10)
+- Ejecutar con el perfil "http": http://localhost:5207
+- Contraseña de todos los usuarios semilla: Monster2026 (SHA-256)
+
+------------------------------------------------------------------------
+1. CUENTAS SEMILLA
+------------------------------------------------------------------------
+ Usuario      Empleado     Perfil                       Uso en el taller
+ -----------  -----------  ---------------------------  ------------------------------
+ admin        EMP0000001   ADM  Administrador           Asigna opciones a los perfiles
+ mtorres      EMP0000002   MED  Médico                  Ver menú reducido
+ aguerrero    EMP0000003   ENF  Enfermero               Ver menú reducido
+ landrade     EMP0000004   FAR  Farmacéutico            Ver menú reducido
+ dmorales     EMP0000005   (sin perfil)                 Probar login sin perfil
+ pchavez      EMP0000006   (sin perfil)                 Probar login sin perfil
+
+------------------------------------------------------------------------
+2. FLUJO DE PRUEBA
+------------------------------------------------------------------------
+1) Ingresar como admin -> Seguridad -> Administrar perfiles.
+2) Elegir un perfil (ej. MED) y marcar en el árbol
+   Subsistema > Grupo > Opción > Acción CRUD.
+3) Guardar permisos. Las opciones desmarcadas no se borran: se les pone
+   XEOXP_FECRET (fecha de retiro) para conservar el historial.
+4) Entrar como mtorres: el menú muestra solo lo asignado (se aplica en
+   la siguiente petición, sin cerrar sesión).
+   Las pantallas aún no construidas abren "En construcción".
+5) Cambiar contraseña (S008) está en la sección OPCIONES PROPIAS y es de
+   libre acceso para cualquier usuario autenticado.
+
+------------------------------------------------------------------------
+3. PRUEBA DEL MENÚ DINÁMICO (TALLER 6)
+------------------------------------------------------------------------
+1) admin: el menú muestra PERSONAL, FINANZAS, SEGURIDAD,
+   GESTIÓN HOSPITALARIA y OPCIONES PROPIAS, cada sección plegable y
+   con sus grupos (Adm. Tablas Básicas, Procesos, Reportes).
+2) mtorres (MED) sin opciones: solo aparece OPCIONES PROPIAS.
+3) Como admin, en Administrar perfiles > MED marcar
+   Personal > Empleado y Guardar permisos.
+4) Recargar la página de mtorres: aparece PERSONAL con esa opción.
+5) Como mtorres escribir /seguridad/usuarios en la barra:
+   "No tiene permiso para esta opción" (HTTP 403).
+========================================================================

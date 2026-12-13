@@ -1,0 +1,105 @@
+@* Taller 5 (opción S008): el usuario que inició sesión cambia su propia contraseña *@
+
+<section class="encabezado-pagina">
+    <div>
+        <div class="antetitulo">Seguridad · Procesos · S008</div>
+        <h1>Cambiar contraseña</h1>
+        <p>Escriba su contraseña actual y la nueva. Por seguridad, la nueva debe ser diferente a la actual.</p>
+    </div>
+</section>
+
+<div class="panel clave-card">
+    <form id="formClave" autocomplete="off" novalidate>
+        <div class="form-group">
+            <label for="actual">Contraseña actual</label>
+            <div class="clave-ojo">
+                <input type="password" id="actual" class="form-control" maxlength="64" autocomplete="current-password" required>
+                <button type="button" data-ver="actual" title="Mostrar u ocultar"><i class="bi bi-eye"></i></button>
+            </div>
+        </div>
+        <div class="form-group">
+            <label for="nueva">Nueva contraseña</label>
+            <div class="clave-ojo">
+                <input type="password" id="nueva" class="form-control" maxlength="64" autocomplete="new-password" required>
+                <button type="button" data-ver="nueva" title="Mostrar u ocultar"><i class="bi bi-eye"></i></button>
+            </div>
+            <ul class="clave-reglas" id="reglas">
+                <li data-regla="largo"><i class="bi bi-circle"></i>Entre 8 y 64 caracteres</li>
+                <li data-regla="letra"><i class="bi bi-circle"></i>Al menos una letra</li>
+                <li data-regla="numero"><i class="bi bi-circle"></i>Al menos un número</li>
+            </ul>
+        </div>
+        <div class="form-group">
+            <label for="confirmacion">Confirmar nueva contraseña</label>
+            <div class="clave-ojo">
+                <input type="password" id="confirmacion" class="form-control" maxlength="64" autocomplete="new-password" required>
+                <button type="button" data-ver="confirmacion" title="Mostrar u ocultar"><i class="bi bi-eye"></i></button>
+            </div>
+        </div>
+        <div class="d-flex justify-content-end" style="gap:8px">
+            <a class="btn btn-light border" href="~/inicio">Cancelar</a>
+            <button class="btn btn-sigh" type="submit" id="btnCambiar"><i class="bi bi-key mr-1"></i> Cambiar contraseña</button>
+        </div>
+    </form>
+</div>
+
+@section Scripts {
+<script>
+    const REGLAS = {
+        largo: function (v) { return v.length >= 8 && v.length <= 64; },
+        letra: function (v) { return /[A-Za-zÁÉÍÓÚáéíóúÑñ]/.test(v); },
+        numero: function (v) { return /\d/.test(v); }
+    };
+
+    document.getElementById("nueva").addEventListener("input", function () {
+        const v = this.value;
+        document.querySelectorAll("#reglas [data-regla]").forEach(function (li) {
+            const ok = REGLAS[li.getAttribute("data-regla")](v);
+            li.classList.toggle("ok", ok);
+            li.querySelector("i").className = ok ? "bi bi-check-circle-fill" : "bi bi-circle";
+        });
+    });
+
+    document.querySelectorAll("[data-ver]").forEach(function (b) {
+        b.addEventListener("click", function () {
+            const input = document.getElementById(b.getAttribute("data-ver"));
+            const ver = input.type === "password";
+            input.type = ver ? "text" : "password";
+            b.querySelector("i").className = ver ? "bi bi-eye-slash" : "bi bi-eye";
+        });
+    });
+
+    document.getElementById("formClave").addEventListener("submit", async function (e) {
+        e.preventDefault();
+        const datos = {
+            actual: document.getElementById("actual").value,
+            nueva: document.getElementById("nueva").value,
+            confirmacion: document.getElementById("confirmacion").value
+        };
+        if (!datos.actual || !datos.nueva || !datos.confirmacion) {
+            SIGH.error("Complete los tres campos.");
+            return;
+        }
+        if (!Object.keys(REGLAS).every(function (k) { return REGLAS[k](datos.nueva); })) {
+            SIGH.error("La nueva contraseña no cumple la política: 8 a 64 caracteres, con letras y números.");
+            return;
+        }
+        if (datos.nueva !== datos.confirmacion) {
+            SIGH.error("La nueva contraseña y su confirmación no coinciden.");
+            return;
+        }
+        const boton = document.getElementById("btnCambiar");
+        boton.disabled = true;
+        try {
+            await SIGH.api("/seguridad/cambiar-clave/api", { method: "POST", body: datos });
+            this.reset();
+            document.getElementById("nueva").dispatchEvent(new Event("input"));
+            SIGH.exito("Contraseña actualizada", "Use su nueva contraseña en el próximo inicio de sesión.");
+        } catch (err) {
+            SIGH.error(err.message);
+        } finally {
+            boton.disabled = false;
+        }
+    });
+</script>
+}

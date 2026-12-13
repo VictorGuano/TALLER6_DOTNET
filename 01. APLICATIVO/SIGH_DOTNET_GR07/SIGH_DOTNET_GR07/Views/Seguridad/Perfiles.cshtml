@@ -1,0 +1,352 @@
+@* ECUD2 / RF-SEG-003 (opción S002) - Taller 5: asignación jerárquica de permisos por perfil
+   (subsistema > grupo > opción > acciones CRUD), igual que perfiles.jsp en Java *@
+
+<section class="encabezado-pagina">
+    <div>
+        <div class="antetitulo">Seguridad · S002</div>
+        <h1>Control de acceso y permisos</h1>
+        <p>Configuración jerárquica por perfil de usuario. Marque las opciones y acciones CRUD y pulse «Guardar Permisos».</p>
+    </div>
+    <button class="btn btn-sigh" type="button" id="btnNuevoPerfil"><i class="bi bi-plus-lg mr-1"></i> Nuevo perfil</button>
+</section>
+
+<div class="acl-card">
+    <div class="acl-cabecera">
+        <div class="acl-asignar">
+            <label for="selPerfil" class="mb-0"><i class="bi bi-person-gear"></i> Asignar a:</label>
+            <select id="selPerfil" class="custom-select"></select>
+        </div>
+        <span class="acl-contador"><i class="bi bi-check2-square"></i> Permisos seleccionados: <strong id="contador">0</strong></span>
+    </div>
+
+    <div class="acl-cuerpo">
+        <div class="acl-subtitulo">
+            <span><i class="bi bi-layers"></i> SUBSISTEMA</span>
+            <span class="acl-expandir">
+                <button type="button" class="btn btn-link btn-sm p-0" id="btnExpandir">Expandir todo</button>
+                <span class="acl-sep"></span>
+                <button type="button" class="btn btn-link btn-sm p-0 text-suave" id="btnContraer">Contraer todo</button>
+            </span>
+        </div>
+        <ul class="acl-tabs" id="tabs">
+            <li><button type="button" data-tab="PER" class="activo"><i class="bi bi-people"></i> Personal</button></li>
+            <li><button type="button" data-tab="FIN"><i class="bi bi-wallet2"></i> Finanzas</button></li>
+            <li><button type="button" data-tab="SEG"><i class="bi bi-lock"></i> Seguridad</button></li>
+            <li><button type="button" data-tab="HOS"><i class="bi bi-hospital"></i> Gestión Hospitalaria</button></li>
+        </ul>
+        <div class="acl-panel" id="arbol"><div class="vacio">Cargando permisos...</div></div>
+    </div>
+
+    <div class="acl-pie">
+        <small class="text-suave">Los cambios afectarán inmediatamente a los usuarios asociados a este perfil.</small>
+        <div>
+            <button type="button" class="btn btn-light border" id="btnCancelar">Cancelar</button>
+            <button type="button" class="btn btn-sigh" id="btnGuardar"><i class="bi bi-floppy mr-1"></i> Guardar Permisos</button>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+    const API = "/seguridad/perfiles/api";
+    /** Subsistemas (XESIS_SISTE) que muestra cada pestaña. */
+    const TABS = { PER: ["PER", "REP"], FIN: ["FIN"], SEG: ["SEG"], HOS: ["HOS"] };
+    const ORDEN_GRUPOS = ["Adm. Tablas Básicas", "Procesos", "Reportes"];
+    const ETIQUETAS = {
+        P001: "Departamento", P002: "Cargo", P003: "Empleado", P006: "Tipo Personal", P004: "Rol Pago", P005: "Emitir Factura",
+        R001: "Reportes de personal",
+        F001: "Bancos", F002: "Tipo Cuentas", F003: "Productos", F004: "Reportes financieros",
+        S005: "Sistemas", S001: "Usuarios", S006: "Perfiles", S007: "Opciones",
+        S008: "Cambiar clave", S004: "Asignar usuario a perfil", S002: "Asignar opción a perfil", S003: "Consultar auditoría",
+        H001: "Hospital", H002: "Especialidad", H003: "Reportes hospitalarios"
+    };
+    const ACCIONES = { C: "Crear (Create)", R: "Leer (Read)", U: "Actualizar (Update)", D: "Eliminar (Delete)" };
+    const ORDEN_ACC = "CRUD";
+
+    let perfiles = [];
+    let seleccionado = null;
+    let marcadas = new Set();   // estado editable (sin guardar)
+    let tab = "PER";
+    let abiertos = new Set(["g-Adm. Tablas Básicas", "g-Procesos", "g-Reportes"]);
+    let sucio = false;
+
+    document.addEventListener("DOMContentLoaded", cargar);
+
+    async function cargar() {
+        try {
+            perfiles = await SIGH.api(API);
+            if ((!seleccionado || !perfil()) && perfiles.length) {
+                seleccionado = perfiles[0].codigoPerfil;
+            }
+            pintarSelector();
+            reiniciarMarcas();
+        } catch (e) {
+            SIGH.error(e.message);
+        }
+    }
+
+    function perfil() {
+        return perfiles.find(function (x) { return x.codigoPerfil === seleccionado; });
+    }
+
+    function reiniciarMarcas() {
+        const p = perfil();
+        marcadas = new Set(p ? p.opciones.filter(function (o) { return o.asignada; }).map(function (o) { return o.codigoOpcion; }) : []);
+        sucio = false;
+        pintar();
+    }
+
+    function pintarSelector() {
+        document.getElementById("selPerfil").innerHTML = perfiles.map(function (p) {
+            return '<option value="' + SIGH.esc(p.codigoPerfil) + '"' + (p.codigoPerfil === seleccionado ? " selected" : "") + '>'
+                + 'Perfil: ' + SIGH.esc(p.descripcion) + ' (' + SIGH.esc(p.codigoPerfil) + ') · ' + p.usuariosActivos + ' usuario(s)</option>';
+        }).join("");
+    }
+
+    /** Opciones del perfil seleccionado agrupadas: grupo -> opciones -> acciones CRUD. */
+    function estructura() {
+        const p = perfil();
+        if (!p) { return []; }
+        const sistemas = TABS[tab];
+        const opciones = p.opciones.filter(function (o) { return sistemas.indexOf(o.codigoSistema) >= 0; });
+        const hijos = {};
+        opciones.filter(function (o) { return o.padre; }).forEach(function (o) {
+            (hijos[o.padre] = hijos[o.padre] || []).push(o);
+        });
+        Object.keys(hijos).forEach(function (k) {
+            hijos[k].sort(function (a, b) { return ORDEN_ACC.indexOf(a.accion) - ORDEN_ACC.indexOf(b.accion); });
+        });
+        const grupos = [];
+        opciones.filter(function (o) { return !o.padre; }).forEach(function (o) {
+            const nombre = o.grupo || o.sistema;
+            let g = grupos.find(function (x) { return x.nombre === nombre; });
+            if (!g) { g = { nombre: nombre, opciones: [] }; grupos.push(g); }
+            g.opciones.push({ op: o, acciones: hijos[o.codigoOpcion] || [] });
+        });
+        grupos.sort(function (a, b) {
+            const ia = ORDEN_GRUPOS.indexOf(a.nombre), ib = ORDEN_GRUPOS.indexOf(b.nombre);
+            return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+        });
+        return grupos;
+    }
+
+    function casilla(attrs, estado) {
+        return '<input type="checkbox" class="acl-check" ' + attrs + (estado === "si" ? " checked" : "")
+            + (estado === "parcial" ? ' data-parcial="1"' : "") + '>';
+    }
+
+    function estadoOpcion(item) {
+        if (!item.acciones.length) { return marcadas.has(item.op.codigoOpcion) ? "si" : "no"; }
+        const n = item.acciones.filter(function (a) { return marcadas.has(a.codigoOpcion); }).length;
+        return n === 0 ? "no" : (n === item.acciones.length ? "si" : "parcial");
+    }
+
+    function chevron(id) {
+        return '<button type="button" class="acl-chev" data-toggle-id="' + SIGH.esc(id) + '"><i class="bi bi-chevron-'
+            + (abiertos.has(id) ? "down" : "right") + '"></i></button>';
+    }
+
+    function pintar() {
+        pintarTabs();
+        actualizarContador();
+        const arbol = document.getElementById("arbol");
+        const grupos = estructura();
+        if (!grupos.length) {
+            arbol.innerHTML = '<div class="vacio">No hay opciones registradas para este subsistema.</div>';
+            return;
+        }
+        arbol.innerHTML = grupos.map(pintarGrupo).join("");
+        arbol.querySelectorAll("input[data-parcial]").forEach(function (c) { c.indeterminate = true; });
+    }
+
+    function pintarGrupo(g) {
+        const idG = "g-" + g.nombre;
+        let html = '<div class="acl-grupo"><div class="acl-grupo-cab">' + chevron(idG)
+            + '<span class="acl-grupo-nombre">' + SIGH.esc(g.nombre) + '</span></div>';
+        if (abiertos.has(idG)) {
+            html += '<div class="acl-grupo-cuerpo">';
+            g.opciones.forEach(function (item) { html += pintarOpcion(item); });
+            html += '</div>';
+        }
+        return html + '</div>';
+    }
+
+    function pintarOpcion(item) {
+        const o = item.op;
+        const id = "o-" + o.codigoOpcion;
+        const etiqueta = ETIQUETAS[o.codigoOpcion] || o.descripcion;
+        let html = '<div class="acl-opcion"><div class="acl-opcion-cab" title="' + SIGH.esc(o.descripcion + " · " + o.codigoOpcion + " · " + (o.url || "")) + '">'
+            + (item.acciones.length ? chevron(id) : '<span class="acl-chev-vacio"></span>')
+            + '<span class="acl-opcion-nombre">' + SIGH.esc(etiqueta) + '</span>'
+            + casilla('data-opcion="' + SIGH.esc(o.codigoOpcion) + '"' + (item.acciones.length ? ' data-padre-de="1"' : ""), estadoOpcion(item))
+            + '</div>';
+        if (item.acciones.length && abiertos.has(id)) {
+            html += '<div class="acl-crud"><div class="acl-crud-tit"><i class="bi bi-chevron-down"></i> CRUD</div><div class="acl-crud-caja">';
+            item.acciones.forEach(function (a) {
+                const on = marcadas.has(a.codigoOpcion);
+                html += '<label class="acl-accion mb-0"><span class="acl-letra' + (on ? " on" : "") + '">' + SIGH.esc(a.accion) + '</span>'
+                    + '<span class="acl-accion-txt">' + SIGH.esc(ACCIONES[a.accion] || a.descripcion) + '</span>'
+                    + casilla('data-opcion="' + SIGH.esc(a.codigoOpcion) + '"', on ? "si" : "no") + '</label>';
+            });
+            html += '</div></div>';
+        }
+        return html + '</div>';
+    }
+
+    function pintarTabs() {
+        document.querySelectorAll("#tabs [data-tab]").forEach(function (b) {
+            b.classList.toggle("activo", b.getAttribute("data-tab") === tab);
+        });
+    }
+
+    function actualizarContador() {
+        const p = perfil();
+        if (!p) { return; }
+        // Se cuentan las pantallas sin CRUD y cada acción CRUD marcada (los padres se derivan de sus acciones).
+        const conHijos = new Set(p.opciones.filter(function (o) { return o.padre; }).map(function (o) { return o.padre; }));
+        const n = Array.from(marcadas).filter(function (c) { return !conHijos.has(c); }).length;
+        document.getElementById("contador").textContent = n;
+    }
+
+    function hijosDe(codigo) {
+        const p = perfil();
+        return p ? p.opciones.filter(function (o) { return o.padre === codigo; }) : [];
+    }
+
+    document.getElementById("arbol").addEventListener("click", function (e) {
+        const t = e.target.closest("[data-toggle-id]");
+        if (!t) { return; }
+        const id = t.getAttribute("data-toggle-id");
+        if (abiertos.has(id)) { abiertos.delete(id); } else { abiertos.add(id); }
+        pintar();
+    });
+
+    document.getElementById("arbol").addEventListener("change", function (e) {
+        const c = e.target.closest("input[data-opcion]");
+        if (!c) { return; }
+        const codigo = c.getAttribute("data-opcion");
+        const hijos = hijosDe(codigo);
+        if (hijos.length) {
+            // Marcar la opción marca todas sus acciones CRUD; desmarcarla las quita.
+            hijos.forEach(function (h) { if (c.checked) { marcadas.add(h.codigoOpcion); } else { marcadas.delete(h.codigoOpcion); } });
+            if (c.checked) { abiertos.add("o-" + codigo); }
+        } else if (c.checked) {
+            marcadas.add(codigo);
+        } else {
+            marcadas.delete(codigo);
+        }
+        // El padre queda marcado si tiene al menos una acción.
+        perfil().opciones.filter(function (o) { return o.padre; }).forEach(function (h) {
+            const algun = hijosDe(h.padre).some(function (x) { return marcadas.has(x.codigoOpcion); });
+            if (algun) { marcadas.add(h.padre); } else { marcadas.delete(h.padre); }
+        });
+        sucio = true;
+        pintar();
+    });
+
+    document.getElementById("tabs").addEventListener("click", function (e) {
+        const b = e.target.closest("[data-tab]");
+        if (!b) { return; }
+        tab = b.getAttribute("data-tab");
+        pintar();
+    });
+
+    function idsAbribles() {
+        const ids = [];
+        estructura().forEach(function (g) {
+            ids.push("g-" + g.nombre);
+            g.opciones.forEach(function (it) { if (it.acciones.length) { ids.push("o-" + it.op.codigoOpcion); } });
+        });
+        return ids;
+    }
+    document.getElementById("btnExpandir").addEventListener("click", function () {
+        idsAbribles().forEach(function (id) { abiertos.add(id); });
+        pintar();
+    });
+    document.getElementById("btnContraer").addEventListener("click", function () {
+        idsAbribles().forEach(function (id) { abiertos.delete(id); });
+        pintar();
+    });
+
+    async function confirmarDescarte() {
+        if (!sucio) { return true; }
+        const r = await Swal.fire({
+            icon: "question", title: "Hay cambios sin guardar", text: "¿Desea descartarlos?",
+            showCancelButton: true, confirmButtonText: "Descartar", cancelButtonText: "Seguir editando", confirmButtonColor: "#0b5cad"
+        });
+        return r.isConfirmed;
+    }
+
+    document.getElementById("selPerfil").addEventListener("change", async function (e) {
+        const nuevo = e.target.value;
+        if (!(await confirmarDescarte())) { e.target.value = seleccionado; return; }
+        seleccionado = nuevo;
+        pintarSelector();
+        reiniciarMarcas();
+    });
+
+    document.getElementById("btnCancelar").addEventListener("click", reiniciarMarcas);
+
+    document.getElementById("btnGuardar").addEventListener("click", async function () {
+        const boton = this;
+        boton.disabled = true;
+        try {
+            const r = await SIGH.api(API + "/" + encodeURIComponent(seleccionado) + "/opciones",
+                { method: "PUT", body: Array.from(marcadas) });
+            await cargar();
+            SIGH.exito("Permisos guardados", r.asignadas + " opción(es) asignada(s) y " + r.retiradas + " retirada(s) para el perfil " + seleccionado + ".");
+        } catch (e) {
+            SIGH.error(e.message);
+        } finally {
+            boton.disabled = false;
+        }
+    });
+
+    // ---------- CRUD de perfiles ----------
+    function formularioPerfil(p) {
+        return '<div class="swal-form">'
+            + '<label for="fCodigo">Código (3 letras)</label>'
+            + '<input id="fCodigo" class="form-control" maxlength="3" placeholder="Ej.: LAB" value="' + SIGH.esc(p ? p.codigoPerfil : "") + '"' + (p ? " readonly" : "") + '>'
+            + '<label for="fNombre">Nombre del perfil</label>'
+            + '<input id="fNombre" class="form-control" maxlength="60" placeholder="Ej.: LABORATORISTA" value="' + SIGH.esc(p ? p.descripcion : "") + '">'
+            + '<label for="fObs">Observaciones</label>'
+            + '<textarea id="fObs" class="form-control" maxlength="200" rows="3" placeholder="Qué hace este perfil en el hospital">' + SIGH.esc(p && p.observaciones ? p.observaciones : "") + '</textarea>'
+            + '</div>';
+    }
+
+    function datosFormulario() {
+        return {
+            codigoPerfil: document.getElementById("fCodigo").value.trim().toUpperCase(),
+            descripcion: document.getElementById("fNombre").value.trim(),
+            observaciones: document.getElementById("fObs").value.trim()
+        };
+    }
+
+    document.getElementById("btnNuevoPerfil").addEventListener("click", async function () {
+        if (!(await confirmarDescarte())) { return; }
+        const r = await Swal.fire({
+            title: "Nuevo perfil", width: 520, html: formularioPerfil(null), focusConfirm: false,
+            showCancelButton: true, confirmButtonText: '<i class="bi bi-save"></i> Guardar', cancelButtonText: "Cancelar",
+            confirmButtonColor: "#0b5cad",
+            didOpen: function () {
+                const c = document.getElementById("fCodigo");
+                c.addEventListener("input", function () { c.value = c.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3); });
+            },
+            preConfirm: function () {
+                const d = datosFormulario();
+                if (d.codigoPerfil.length !== 3 || !d.descripcion) {
+                    Swal.showValidationMessage("El código (3 letras) y el nombre son obligatorios.");
+                    return false;
+                }
+                return SIGH.api(API, { method: "POST", body: d }).catch(function (e) { Swal.showValidationMessage(e.message); return false; });
+            }
+        });
+        if (r.isConfirmed && r.value) {
+            seleccionado = r.value.codigoPerfil;
+            await cargar();
+            SIGH.exito("Perfil creado", "Ahora marque los permisos del perfil " + r.value.codigoPerfil + " y pulse «Guardar Permisos».");
+        }
+    });
+
+</script>
+}
